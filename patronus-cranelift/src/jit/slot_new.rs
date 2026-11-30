@@ -28,8 +28,6 @@ pub(crate) fn words_in_ty(tref: &expr::Type) -> usize {
 
 impl StateBuf {
     pub fn add_exprs(&mut self, ctx: &expr::Context, exprs: &Vec<expr::ExprRef>) {
-        let new_dtypes: Vec<_> = exprs.iter().map(|&e| e.get_type(ctx)).collect();
-        let new_size: usize = new_dtypes.iter().map(|t| words_in_ty(t)).sum();
         // data is zero initialised
         let new_data = vec![0; exprs.len()];
         let new_dtypes: Vec<_> = exprs.iter().map(|&e| e.get_type(ctx)).collect();

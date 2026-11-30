@@ -89,7 +89,7 @@ pub fn slice(
 
     let shifted = b.ins().ushr_imm_u(value, lo as i64);
     // case: slice int to int
-    let tmp = mask_scalar(b, shifted, hi - lo + 1);
+    let tmp = mask_scalar(b, shifted, tot_width, hi - lo + 1);
     if !orig_t.eq(&new_t) {
         b.ins().ireduce(new_t, tmp)
     } else {
@@ -109,16 +109,22 @@ pub fn sign_extend(b: &mut FunctionBuilder, arg: Value, by: WidthInt, width: Wid
 
         ret = b.ins().sshr_imm_u(shifted, num_leading_zeros as i64);
     }
-    mask_scalar(b, ret, width)
+    mask_scalar(b, ret, width, width)
 }
 
 // NOTE: the following are non-functional on wide bitvectors
 // begin:
 
 // value should map to the same type as the widthint
-fn mask_scalar(b: &mut FunctionBuilder, value: Value, out_width: WidthInt) -> Value {
+fn mask_scalar(
+    b: &mut FunctionBuilder,
+    value: Value,
+    in_width: WidthInt,
+    out_width: WidthInt,
+) -> Value {
     // case: mask an int
-    if out_width == 64 {
+    let in_pow = in_width.ilog2();
+    if in_width == out_width && (in_pow >= 3) && (in_pow <= 6) {
         return value;
     } else if out_width < 64 {
         b.ins()
@@ -163,21 +169,21 @@ pub fn build_masked_binop(
 
     let (r, dfg) = b.ins().Binary(op, select_contain_t(out_width), arg0, arg1);
     let bin_ov = dfg.inst_results(r)[0];
-    mask_scalar(b, bin_ov, out_width)
+    mask_scalar(b, bin_ov, out_width, out_width)
 }
 
 pub fn not(b: &mut FunctionBuilder, arg: Value, width: WidthInt) -> Value {
     let tmp = b.ins().bnot(arg);
-    mask_scalar(b, tmp, width)
+    mask_scalar(b, tmp, width, width)
 }
 pub fn negate(b: &mut FunctionBuilder, arg: Value, width: WidthInt) -> Value {
     let flipped = b.ins().bnot(arg);
     let tmp = b.ins().iadd_imm_u(flipped, 1);
-    mask_scalar(b, tmp, width)
+    mask_scalar(b, tmp, width, width)
 }
 
 pub fn implies(b: &mut FunctionBuilder, lhs: Value, rhs: Value, width: WidthInt) -> Value {
     let lhs = b.ins().bnot(lhs);
     let ret = b.ins().bor(lhs, rhs);
-    mask_scalar(b, ret, width)
+    mask_scalar(b, ret, width, width)
 }
