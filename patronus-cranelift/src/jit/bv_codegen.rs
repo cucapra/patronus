@@ -48,18 +48,6 @@ pub(super) fn extend_to_fit(
     b.ins().uextend(target_t, value)
 }
 
-fn mask(b: &mut FunctionBuilder, value: Value, width: WidthInt) -> Value {
-    // case: mask an int
-    if width == 64 {
-        return value;
-    } else if width < 64 {
-        b.ins()
-            .band_imm_u(value, ((u64::MAX) >> (64 - width)) as i64)
-    } else {
-        panic!()
-    }
-}
-
 pub fn literal(b: &mut FunctionBuilder, value: BitVecValueRef, width: WidthInt) -> Value {
     let target_t = select_contain_t(width);
 
@@ -101,7 +89,7 @@ pub fn slice(
 
     let shifted = b.ins().ushr_imm_u(value, lo as i64);
     // case: slice int to int
-    let tmp = mask(b, shifted, hi - lo + 1);
+    let tmp = mask_scalar(b, shifted, hi - lo + 1);
     if !orig_t.eq(&new_t) {
         b.ins().ireduce(new_t, tmp)
     } else {
@@ -121,22 +109,22 @@ pub fn sign_extend(b: &mut FunctionBuilder, arg: Value, by: WidthInt, width: Wid
 
         ret = b.ins().sshr_imm_u(shifted, num_leading_zeros as i64);
     }
-    mask(b, ret, width)
+    mask_scalar(b, ret, width)
 }
 
 // NOTE: the following are non-functional on wide bitvectors
 // begin:
 
 // value should map to the same type as the widthint
-fn mask_scalar(b: &mut FunctionBuilder, value: Value, width: WidthInt) -> Value {
+fn mask_scalar(b: &mut FunctionBuilder, value: Value, out_width: WidthInt) -> Value {
     // case: mask an int
-    if width == 64 {
+    if out_width == 64 {
         return value;
-    } else if width < 64 {
+    } else if out_width < 64 {
         b.ins()
-            .band_imm_u(value, ((u64::MAX) >> (64 - width)) as i64)
+            .band_imm_u(value, ((u64::MAX) >> (64 - out_width)) as i64)
     } else {
-        panic!()
+        todo!("masks not yet supported for >64bit")
     }
 }
 
@@ -180,16 +168,16 @@ pub fn build_masked_binop(
 
 pub fn not(b: &mut FunctionBuilder, arg: Value, width: WidthInt) -> Value {
     let tmp = b.ins().bnot(arg);
-    mask(b, tmp, width)
+    mask_scalar(b, tmp, width)
 }
 pub fn negate(b: &mut FunctionBuilder, arg: Value, width: WidthInt) -> Value {
     let flipped = b.ins().bnot(arg);
     let tmp = b.ins().iadd_imm_u(flipped, 1);
-    mask(b, tmp, width)
+    mask_scalar(b, tmp, width)
 }
 
 pub fn implies(b: &mut FunctionBuilder, lhs: Value, rhs: Value, width: WidthInt) -> Value {
     let lhs = b.ins().bnot(lhs);
     let ret = b.ins().bor(lhs, rhs);
-    mask(b, ret, width)
+    mask_scalar(b, ret, width)
 }
