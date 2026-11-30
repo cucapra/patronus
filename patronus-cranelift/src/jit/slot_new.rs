@@ -6,13 +6,16 @@ use baa::{BitVecOps, BitVecValue, BitVecValueRef};
 use patronus::expr::{self, TypeCheck};
 use rustc_hash::FxHashMap;
 
-use super::multiword::width_words;
-
 #[derive(Clone, Debug, Default)]
 pub struct StateBuf {
     offsets: FxHashMap<expr::ExprRef, usize>,
     data: Vec<u64>,
     types: Vec<expr::Type>,
+}
+
+pub const WORD_WIDTH: usize = 64;
+pub fn width_words(width: u32) -> usize {
+    width.div_ceil(WORD_WIDTH as u32) as usize
 }
 
 pub(crate) fn words_in_ty(tref: &expr::Type) -> usize {

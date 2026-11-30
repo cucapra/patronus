@@ -3,8 +3,6 @@
 // author: Zihan Li <zl2225@cornell.edu>
 // author: Willow Ge <lg634@cornell.edu>
 
-use crate::jit::multireg::Bundle;
-
 use super::JITResult;
 use super::bv_codegen;
 use super::slot_new::*;
@@ -215,11 +213,7 @@ impl CodeGenContext<'_, '_> {
                 0,
             )]
         } else {
-            Vec::from_iter(
-                Bundle::load_from(&mut self.fn_builder, slot_address, width)
-                    .words
-                    .into_iter(),
-            )
+            todo!()
         }
     }
 
@@ -238,10 +232,7 @@ impl CodeGenContext<'_, '_> {
                 .ins()
                 .store(ir::MemFlagsData::trusted(), tmp, dst_slot, 0);
         } else {
-            let b = Bundle {
-                words: smallvec::SmallVec::from_vec(ret_v.clone()),
-            };
-            b.store_to(fn_builder, dst_slot, type_width);
+            todo!()
         }
     }
 
