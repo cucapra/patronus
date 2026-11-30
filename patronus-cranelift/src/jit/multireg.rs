@@ -1,4 +1,4 @@
-// utility implementation for multiword bitvectors
+// utility implementation for multiregister bitvectors
 
 /*
 TODO:
@@ -22,7 +22,7 @@ use cranelift::prelude::*;
 pub const WORD_WIDTH: usize = 64;
 pub const WORD_T: Type = types::I64;
 
-pub fn width_words(width: u32) -> usize {
+pub fn width_regs(width: u32) -> usize {
     width.div_ceil(WORD_WIDTH as u32) as usize
 }
 
@@ -43,17 +43,16 @@ fn apply_to_pword<F>(
 ) where
     F: Fn(&mut FunctionBuilder, Value, WidthInt) -> Value,
 {
-    let lpos = width_words(self_width);
+    let lpos = width_regs(self_width);
     let rem_width = self_width % 64;
     if rem_width > 0 {
         words.get_mut(lpos).map(|e| *e = f(b, *e, rem_width));
     }
 }
 
-// TODO: rethink the padding semantics, it's almost certainly wrong somewhere
-
 // pad a most significant word
 // TODO: replace with normal sign extension
+// TODO: this is also certainly broken
 fn pad_msw(b: &mut FunctionBuilder, pad_t: bool, pad_bits: WidthInt, v: Value) -> Value {
     let lsh_r = b.ins().ishl_imm_u(v, pad_bits as i64);
     if pad_t {
@@ -90,7 +89,7 @@ impl Bundle {
     // new zeroed
     pub fn zeroed(b: &mut FunctionBuilder, dest_width: WidthInt) -> Bundle {
         // TODO: possibly optimisable with SmallVec::from_const?
-        let dest_words = width_words(dest_width);
+        let dest_words = width_regs(dest_width);
         let zero_word = b.ins().iconst(WORD_T, 0);
         let pad_words = std::iter::repeat(zero_word).take(dest_words);
         let words = SmallVec::from_iter(pad_words);
@@ -111,7 +110,7 @@ impl Bundle {
     // load, store
     // NOTE: assumes that the load location contains width_words(width) of information, i.e. there is no additional zero-padding necessary.
     pub fn load_from(b: &mut FunctionBuilder, source: Value, width: WidthInt) -> Bundle {
-        let dest_words = width_words(width);
+        let dest_words = width_regs(width);
         let words = SmallVec::from_iter((0..dest_words).map(|oset| {
             let offset = (oset * (WORD_WIDTH / 8)) as i32;
             b.ins()
@@ -121,7 +120,7 @@ impl Bundle {
     }
 
     pub fn store_to(&self, b: &mut FunctionBuilder, dest: Value, width: WidthInt) {
-        assert_eq!(width_words(width), self.words.len());
+        assert_eq!(width_regs(width), self.words.len());
         for (oset, word) in self.words.iter().enumerate() {
             let offset = (oset * (WORD_WIDTH / 8)) as i32;
             b.ins().store(MemFlagsData::trusted(), *word, dest, offset);
@@ -129,8 +128,6 @@ impl Bundle {
     }
 
     // codegen methods
-
-    // TODO: like above, but for 'full' words
 
     // pad (choose padding type: ones or zeroes)
     pub fn pad(
@@ -168,6 +165,7 @@ impl Bundle {
 
     // mask any amount of bits starting at zero
     // for this, actually perform AND
+    // TODO: create a trimming version of this
     pub fn mask(
         &self,
         b: &mut FunctionBuilder,
@@ -184,11 +182,67 @@ impl Bundle {
         // then, mask the rest of the word
         let z_c = b.ins().iconst(types::I64, 0);
         // we can possibly save a few logical ops here by just resetting everything above to 0
-        for rem_i in (in_width.next_multiple_of(64) as usize)..width_words(mask_width) {
+        for rem_i in (in_width.next_multiple_of(64) as usize)..width_regs(mask_width) {
             new_w[rem_i] = b.ins().band(new_w[rem_i], z_c);
         }
 
         Bundle { words: new_w }
+    }
+
+    // right shift by amt. either zero-extend (pad_t == false) or arith-extent (pad_t == true)
+    pub fn shr(
+        &self,
+        b: &mut FunctionBuilder,
+        in_width: WidthInt,
+        amt: WidthInt,
+        pad_t: bool,
+    ) -> Bundle {
+        // TODO: optimisation for known-zero/'blank' words?
+        let mut rem_width = in_width;
+        let mut word_idx = 0;
+        let subword_shamt = amt % 64;
+        let mut carry_mask = b.ins().iconst(types::I64, (1 << subword_shamt) - 1);
+
+        // reg-width shifts
+        // let input index of a register be i
+        // after the shift, the register will be at index i - floor(shamt / WORD_WIDTH)
+
+        // the remaining shift amount is < WORD_WIDTH
+        // either:
+        /*
+            - mask off 'subword_shamt' bits => carry
+            - perform left shift
+            - OR with prior carry
+            - left shift `carry` until in the upper bits are in the correct position, save as prior carry
+        */
+
+        /*
+            - rotate right by `subword_shamt`
+            - mask off high bits with `m`
+            - AND with `~m` to clear high bits
+            - OR with prior carry
+        */
+
+        // while rem_width > 0 {
+        //     if rem_width < 64 {}
+
+        //     rem_width -= 64;
+        // }
+
+        // for every word:
+    }
+
+    fn join(&self, other: &Bundle) -> Bundle {
+        let mut words = self.words.clone();
+        words.extend(other.words.clone());
+        Bundle { words }
+    }
+
+    // just takes a slice of the registers.
+    fn trim(&self, reg_ct: usize) -> Bundle {
+        Bundle {
+            words: SmallVec::from_slice(&self.words[..reg_ct]),
+        }
     }
 
     // concat
@@ -200,20 +254,37 @@ impl Bundle {
         hiwidth: WidthInt,
         lowidth: WidthInt,
     ) -> Bundle {
-        todo!()
-
-        // if lowidth is on word boundary, can just join the two vectors
-
-        // otherwise:
         // requires that every word is zeroed above its given length
-        // for every word in the hi:
-        // - mask off the bits which would otherwise be shifted into another word
-        // - put them (AND will work if result is zeroed) into the upper bits of the previous word
-        // - right shift the current word
-        // repeat until out of words
+        // obtain number of regs in lowidth
+        let lo_regs = width_regs(lowidth);
+
+        // extend hi with lo_regs registers
+        let zpad = Bundle::zeroed(b, lowidth);
+        let new_h = self.join(&zpad);
+
+        // obtain number of 'unused' high bits in the lo_regs
+        // shift hi right by unused_hi
+        let shr_amt = (lo_regs as u32 * 64) - lowidth;
+        let shifted = new_h.shr(
+            b,
+            (lo_regs + width_regs(hiwidth)) as u32 * 64,
+            shr_amt,
+            false,
+        );
+
+        // NOTE: there's surely some means of conslidating the shift and splice operation which is more efficient
+        // concat by ORing the loregs
+        // TODO: OR on overlapping words, just splice on non-overlapping
+
+        // trim to size
+        let out_regct = width_regs(lowidth + hiwidth);
+        let tr = shifted.trim(out_regct);
+        tr.mask(b, out_regct as u32 * 64, lowidth + hiwidth)
     }
 
-    // TODO: concat of two word-level into one bundle
+    pub fn concat_scalars() {
+        todo!()
+    }
 
     // slice
     // determine word span
@@ -227,9 +298,19 @@ impl Bundle {
     ) -> Bundle {
         // https://github.com/cucapra/baa/blob/main/src/bv/arithmetic.rs#L117
         // determine the words which the slice region spans
-        // complete words just get copied over wholesale
-        // the incomplete words are masked appropriately
-        todo!()
+        let region_lb = (lo / 64) as usize;
+        let region_hb = width_regs(hi) + 1;
+        // extract relevant word region
+        let slice_region = &self.words[region_lb..region_hb];
+        let reg_len = slice_region.len() as u32 * 64;
+        let slice_bundle = Bundle {
+            words: SmallVec::from_slice(slice_region),
+        };
+        // shr the remaining amount
+        let shifted = slice_bundle.shr(b, reg_len, lo % 64, false);
+        let trimmed = shifted.trim(width_regs(hi - lo + 1));
+        trimmed.mask(b, slice_region.len() as u32 * 64, hi - lo + 1)
+        // mask
     }
 
     // slices which fit within a scalar constant
@@ -243,9 +324,9 @@ impl Bundle {
         todo!()
     }
 
-    // TODO: these could pass additional data to the closures, for now we will be lazy
-    // map_op
-    // useful for and, or, xor
+    /// apply f to registers with the same index in this and another bundle
+    /// f can return a value, which expresses the 'combination' of the two bundles
+    /// useful for AND, OR, XOR, or similar operations which require no 'carry' between registers
     pub fn map_op<F>(
         &self,
         b: &mut FunctionBuilder,
@@ -256,7 +337,8 @@ impl Bundle {
     where
         F: Fn(&mut FunctionBuilder, Value, Value) -> Value,
     {
-        let wc = width_words(in_width);
+        // NOTE: these could pass additional data to the closures
+        let wc = width_regs(in_width);
         let new_words = SmallVec::from_iter((0..wc).map(|i| {
             let l = self.words[i];
             let r = other.words[i];
@@ -265,11 +347,14 @@ impl Bundle {
         Bundle { words: new_words }
     }
 
+    /// apply some function which collects all registers in the bundle to one.
+    /// for example, ANDing all the registers into one, to check if they are all equal.
+    /// f will be called first on `reg[0]` and `reg[1]`
     pub fn reduce<F>(&self, b: &mut FunctionBuilder, in_width: WidthInt, f: F) -> Value
     where
         F: Fn(&mut FunctionBuilder, Value, Value) -> Value,
     {
-        let wc = width_words(in_width);
+        let wc = width_regs(in_width);
         let mut res = self.words[0];
         for i in 1..wc {
             let curr = self.words[i];
