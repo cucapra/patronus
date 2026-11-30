@@ -5,7 +5,6 @@
 mod bv_codegen;
 mod compiler;
 mod expr_graph;
-mod multiword;
 mod slot_new;
 
 use baa::*;

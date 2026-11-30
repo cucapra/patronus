@@ -3,7 +3,7 @@
 // author: Zihan Li <zl2225@cornell.edu>
 // author: Willow Ge <lg634@cornell.edu>
 
-use crate::jit::multiword::Bundle;
+use crate::jit::multireg::Bundle;
 
 use super::JITResult;
 use super::bv_codegen;

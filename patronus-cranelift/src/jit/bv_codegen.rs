@@ -16,8 +16,6 @@ pub(super) fn select_contain_t(width: WidthInt) -> cranelift::prelude::Type {
         9..=16 => types::I16,
         17..=32 => types::I32,
         33..=64 => types::I64,
-
-        // _ => make_vect(width),
         _ => panic!("unsupported width for thin bit vec {width}"),
     }
 }
