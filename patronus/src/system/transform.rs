@@ -9,7 +9,7 @@ use crate::expr::*;
 use rustc_hash::FxHashMap;
 
 /** Remove any inputs named `_input_[...]` and replace their use with a literal zero.
-* This essentially gets rid of all undefined value modelling by yosys.
+ * This essentially gets rid of all undefined value modelling by yosys.
  */
 pub fn replace_anonymous_inputs_with_zero(ctx: &mut Context, sys: &mut TransitionSystem) {
     // find and remove inputs

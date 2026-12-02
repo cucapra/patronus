@@ -101,7 +101,7 @@ pub mod module_helpers {
         input_state_buffer: &StateBuf,
         out_offsets: &[usize],
     ) -> JITResult<EvalFun> {
-        assert_eq!(expr_batch.len(), out_offsets.len());
+        debug_assert_eq!(expr_batch.len(), out_offsets.len());
         let sig = Signature {
             params: vec![AbiParam::new(types::I64)],
             returns: vec![],
@@ -130,7 +130,8 @@ pub mod module_helpers {
         };
 
         // keep track of where evaluated expressions store their results
-        let mut evaluated: FxHashMap<expr::ExprRef, Value> = FxHashMap::default();
+        // TODO: while not strictly necessary, reducing allocation throughout the `Value` handling process may be desireable
+        let mut evaluated: FxHashMap<expr::ExprRef, Vec<Value>> = FxHashMap::default();
         let bottom_up_expr_graph = BottomUpExprGraph::from_top_down_graph(expr_ctx, expr_batch);
 
         let mut arguments = Vec::with_capacity(4);
@@ -140,22 +141,22 @@ pub mod module_helpers {
             // for each expression, generate code. its arguments should be in the evaluated map
             let expr = &expr_ctx[e];
             expr.for_each_child(|child| {
-                arguments.push(evaluated[child]);
+                arguments.push(evaluated[child].clone());
             });
             let r = codegen_ctx.expr_codegen(e, expr_ctx, &arguments);
-            // println!("{:?}", r);
+            // println!("->{:?}", r);
             evaluated.insert(e, r);
             arguments.clear();
         }
         // now, write outputs to the output location
         for (idx, expr) in expr_batch.iter().enumerate() {
             let t = expr.get_type(expr_ctx);
-            let loc = evaluated[expr];
+            let loc = evaluated[expr].clone();
             let offset = out_offsets[idx] as u32;
-            codegen_ctx.output_state(t, loc, offset);
+            codegen_ctx.output_state(t, &loc, offset);
         }
         codegen_ctx.fn_builder.ins().return_(&[]);
-        codegen_ctx.fn_builder.finalize();
+        codegen_ctx.fn_builder.finalize(m.target_config());
 
         // println!("{}", cranelift_ctx.func);
         // println!("BEGIN FUNC\n {} \n \n", cranelift_ctx.func);
@@ -193,49 +194,59 @@ macro_rules! iconst {
 }
 
 impl CodeGenContext<'_, '_> {
-    /// the meaning of the input state is polymorphic over bv/array
     pub(super) fn load_input_state(
         &mut self,
         expr: expr::ExprRef,
         expr_ctx: &expr::Context,
-    ) -> Value {
+    ) -> Vec<Value> {
         let param_offset = self.input_state_buffer.offset_query(expr).unwrap() as u32;
         let offset_const = iconst!(self, param_offset * types::I64.bytes());
         let slot_address = self.fn_builder.ins().iadd(self.in_addr, offset_const);
 
         let width = expr.get_bv_type(expr_ctx).unwrap();
-        self.fn_builder.ins().load(
-            bv_codegen::select_container_primitive(width),
-            // buffer is allocated by Rust, therefore trusted
-            ir::MemFlags::trusted(),
-            slot_address,
-            0,
-        )
+        if width <= 64 {
+            vec![self.fn_builder.ins().load(
+                bv_codegen::select_contain_t(width),
+                // buffer is allocated by Rust, therefore trusted
+                ir::MemFlagsData::trusted(),
+                slot_address,
+                0,
+            )]
+        } else {
+            todo!()
+        }
     }
 
     // generate code to perform the final state update for one given state
-    fn output_state(&mut self, ty: expr::Type, mut ret_loc: Value, out_offset: u32) {
+    fn output_state(&mut self, ty: expr::Type, ret_v: &Vec<Value>, out_offset: u32) {
         let fn_builder = &mut self.fn_builder;
         let dst_slot = fn_builder
             .ins()
-            .iadd_imm(self.out_addr, (out_offset * types::I64.bytes()) as i64);
+            .iadd_imm_u(self.out_addr, (out_offset * types::I64.bytes()) as i64);
         let type_width = ty.get_bit_vector_width().unwrap();
 
-        // pad if required
-        ret_loc = bv_codegen::extend_to_fit(fn_builder, ret_loc, type_width, 64);
-        fn_builder
-            .ins()
-            .store(ir::MemFlags::trusted(), ret_loc, dst_slot, 0);
+        if ret_v.len() == 1 {
+            // pad if required
+            let tmp = bv_codegen::extend_to_fit(fn_builder, ret_v[0], type_width, type_width);
+            fn_builder
+                .ins()
+                .store(ir::MemFlagsData::trusted(), tmp, dst_slot, 0);
+        } else {
+            todo!()
+        }
     }
 
     // generate code for an expression
-    // NOTE: this is kind of non-ideal, preferably find some alternate approach in the future
+    // NOTE: don't personally love the 'big match' of it all, and the repetition of arg separation
+    // would be nice to:
+    // - share arg separation logic between expression types
+    // - separate scalar-only ops for above
     pub(super) fn expr_codegen(
         &mut self,
         expr: expr::ExprRef,
         expr_ctx: &expr::Context,
-        args: &[Value],
-    ) -> Value {
+        args: &[Vec<Value>],
+    ) -> Vec<Value> {
         use bv_codegen::*;
         use expr::Expr;
         let b = &mut self.fn_builder;
@@ -245,59 +256,76 @@ impl CodeGenContext<'_, '_> {
             Expr::BVSymbol { .. } => self.load_input_state(expr, expr_ctx),
             Expr::BVLiteral(value) => {
                 let v = value.get(expr_ctx);
-                literal(b, v, v.width())
+                vec![literal(b, v, v.width())]
             }
             // unary, includes dest width
-            Expr::BVNot(_, w) => not(b, args[0], w),
-            Expr::BVNegate(_, w) => negate(b, args[0], w),
+            Expr::BVNot(_, w) => vec![not(b, args[0][0], w)],
+            Expr::BVNegate(_, w) => vec![negate(b, args[0][0], w)],
 
             // unary, includes source and dest width
-            Expr::BVZeroExt { by, width, .. } => zero_extend(b, args[0], by, width),
-            Expr::BVSignExt { by, width, .. } => sign_extend(b, args[0], by, width),
+            Expr::BVZeroExt { by, width, .. } => {
+                vec![zero_extend(b, args[0][0], by, width)]
+            }
+            Expr::BVSignExt { by, width, .. } => {
+                vec![sign_extend(b, args[0][0], by, width)]
+            }
             Expr::BVSlice { hi, lo, e } => {
                 let v = e.get_bv_type(expr_ctx).unwrap();
-                slice(b, args[0], hi, lo, v)
+                vec![slice(b, args[0][0], hi, lo, v)]
             }
 
-            // binary which don't require width
-            Expr::BVEqual(..) => b.ins().icmp(IntCC::Equal, args[0], args[1]),
-            Expr::BVGreater(..) => b.ins().icmp(IntCC::UnsignedGreaterThan, args[0], args[1]),
-            Expr::BVGreaterEqual(..) => {
-                b.ins()
-                    .icmp(IntCC::UnsignedGreaterThanOrEqual, args[0], args[1])
-            }
-            Expr::BVGreaterSigned(..) => b.ins().icmp(IntCC::SignedGreaterThan, args[0], args[1]),
-            Expr::BVGreaterEqualSigned(..) => {
-                b.ins()
-                    .icmp(IntCC::SignedGreaterThanOrEqual, args[0], args[1])
-            }
-            Expr::BVAnd(..) => b.ins().band(args[0], args[1]),
-            Expr::BVOr(..) => b.ins().bor(args[0], args[1]),
-            Expr::BVXor(..) => b.ins().bxor(args[0], args[1]),
+            Expr::BVAnd(..) => vec![b.ins().band(args[0][0], args[1][0])],
+            Expr::BVOr(..) => vec![b.ins().bor(args[0][0], args[1][0])],
+            Expr::BVXor(..) => vec![b.ins().bxor(args[0][0], args[1][0])],
 
-            // doesn't have overflow width, needs it
-            Expr::BVImplies(e1, ..) => {
-                let out_w = e1.get_bv_type(expr_ctx).unwrap();
-                implies(b, args[0], args[1], out_w)
-            }
-
-            // binary
-
-            // these require an overflow guard
-            Expr::BVAdd(_, _, w) => add(b, args[0], args[1], w),
-            Expr::BVSub(_, _, w) => sub(b, args[0], args[1], w),
-            Expr::BVMul(_, _, w) => mul(b, args[0], args[1], w),
-
-            Expr::BVShiftLeft(_, _, w) => shift_left(b, args[0], args[1], w),
-            Expr::BVShiftRight(_, _, w) => shift_right(b, args[0], args[1], w),
-            Expr::BVArithmeticShiftRight(_, _, w) => arithmetic_shift_right(b, args[0], args[1], w),
             Expr::BVConcat(e1, e2, _) => {
                 let w1 = e1.get_bv_type(expr_ctx).unwrap();
                 let w2 = e2.get_bv_type(expr_ctx).unwrap();
-                concat(b, args[0], w1, args[1], w2)
+                vec![concat(b, args[0][0], w1, args[1][0], w2)]
             }
 
-            Expr::BVIte { .. } => b.ins().select(args[0], args[1], args[2]),
+            // binary which don't require width
+            Expr::BVEqual(..) => {
+                // if one of the two operands is vec, assume other is
+                // TODO: add back vector support
+                vec![b.ins().icmp(IntCC::Equal, args[0][0], args[1][0])]
+            }
+
+
+            Expr::BVGreater(..) |
+            Expr::BVGreaterEqual(..) |
+            Expr::BVGreaterSigned(..) |
+            Expr::BVGreaterEqualSigned(..) => {
+                let cc = match_scalar_cmp(&expr_ctx[expr]);
+                let out_v = b.ins().icmp(cc,
+                args[0][0],
+                args[1][0]);
+                vec![out_v]
+            }
+        ,
+            // doesn't have overflow width, needs it
+            Expr::BVImplies(e1, ..) => {
+                let out_w = e1.get_bv_type(expr_ctx).unwrap();
+                vec![implies(b, args[0][0], args[1][0], out_w)]
+            }
+
+            // binary, scalar only, output width masked
+            Expr::BVAdd(.., w)
+            | Expr::BVSub(.., w)
+            | Expr::BVMul(.., w)
+            | Expr::BVShiftLeft(.., w)
+            | Expr::BVShiftRight(.., w) => {
+                let arg0 = args[0][0];
+                let arg1 = args[1][0];
+                let opcode = match_masked_binop(&expr_ctx[expr]);
+
+                vec![build_masked_binop(b, opcode, arg0, arg1, w)]
+            }
+            Expr::BVIte { .. } => vec![b.ins().select(
+                args[0][0],
+                args[1][0],
+                args[2][0],
+            )],
 
             _ => panic!("unsupported op {:?}", expr_ctx[expr]),
         }
