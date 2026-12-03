@@ -288,7 +288,7 @@ fn print_witness_input_value(
     }
 }
 
-fn print_witness_init_value(
+pub fn print_witness_init_value(
     out: &mut impl Write,
     value: &InitValue,
     name: &str,
