@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc a2ba176da2b39c543991126d55eff07aed311c353428cdc59618aa8d67f7d7e1 # shrinks to a = "0", b = "0"
+cc d60c6e5dbf3d0d0b6a6d185a6984e493063aef3e807e54442b2e06cbe8db9155 # shrinks to (s, msb, lsb) = ("1", 0, 0)
