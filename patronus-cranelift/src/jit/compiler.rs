@@ -339,7 +339,7 @@ impl CodeGenContext<'_, '_> {
                 CLBitV::single(implies(b, uny!(args[0]), uny!(args[1]), out_w))
             }
 
-            Expr::BVArithmeticShiftRight(e1, e2, w) => {
+            Expr::BVArithmeticShiftRight(.., w) => {
                 CLBitV::single(sra(b, uny!(args[0]), uny!(args[1]), w))
             }
 

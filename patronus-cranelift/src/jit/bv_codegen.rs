@@ -153,13 +153,14 @@ pub fn sra(b: &mut FunctionBuilder, arg0: Value, arg1: Value, out_width: WidthIn
     // to use the cranelift shift opcode, we have to sign-extend to the closest primitive
     let prim_len = select_contain_t(out_width).bytes() * 8;
     let prext_amt = prim_len - out_width; // pre-extension amount
-    if prext_amt == 0 {
+    let arg0 = if prext_amt == 0 {
         arg0
     } else {
         sign_extend(b, arg0, prext_amt, prim_len)
     };
     // TODO: we can definitely reduce a shift here
-    b.ins().sshr(arg0, arg1)
+    let out_v = b.ins().sshr(arg0, arg1);
+    mask_scalar(b, out_v, out_width, out_width)
 }
 
 pub fn match_scalar_cmp(expr: &Expr) -> clir::condcodes::IntCC {
