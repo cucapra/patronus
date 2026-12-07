@@ -144,19 +144,16 @@ fn jit_goel4() {
     sim.init(InitKind::Zero);
 
     sim.step();
-    println!("c1");
-    println!("{}", sim.get(u).try_into_u64().unwrap());
-    println!("{}", sim.get(v).try_into_u64().unwrap());
+    assert_eq!(sim.get(u).try_into_u64().unwrap(), 1, "u@0");
+    assert_eq!(sim.get(v).try_into_u64().unwrap(), 2, "v@0");
 
     sim.step();
-    println!("c2");
-    println!("{}", sim.get(u).try_into_u64().unwrap());
-    println!("{}", sim.get(v).try_into_u64().unwrap());
+    assert_eq!(sim.get(u).try_into_u64().unwrap(), 3, "u@1");
+    assert_eq!(sim.get(v).try_into_u64().unwrap(), 3, "v@1");
 
     sim.step();
-    println!("c3");
-    println!("{}", sim.get(u).try_into_u64().unwrap());
-    println!("{}", sim.get(v).try_into_u64().unwrap());
+    assert_eq!(sim.get(u).try_into_u64().unwrap(), 4, "u@2");
+    assert_eq!(sim.get(v).try_into_u64().unwrap(), 4, "v@2");
 }
 
 #[test]
@@ -168,17 +165,14 @@ fn jit_goel16() {
     sim.init(InitKind::Zero);
 
     sim.step();
-    println!("c1");
-    println!("{}", sim.get(u).try_into_u64().unwrap());
-    println!("{}", sim.get(v).try_into_u64().unwrap());
+    assert_eq!(sim.get(u).try_into_u64().unwrap(), 1, "u@0");
+    assert_eq!(sim.get(v).try_into_u64().unwrap(), 2, "v@0");
 
     sim.step();
-    println!("c2");
-    println!("{}", sim.get(u).try_into_u64().unwrap());
-    println!("{}", sim.get(v).try_into_u64().unwrap());
+    assert_eq!(sim.get(u).try_into_u64().unwrap(), 3, "u@1");
+    assert_eq!(sim.get(v).try_into_u64().unwrap(), 3, "v@1");
 
     sim.step();
-    println!("c3");
-    println!("{}", sim.get(u).try_into_u64().unwrap());
-    println!("{}", sim.get(v).try_into_u64().unwrap());
+    assert_eq!(sim.get(u).try_into_u64().unwrap(), 4, "u@2");
+    assert_eq!(sim.get(v).try_into_u64().unwrap(), 4, "v@2");
 }

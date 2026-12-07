@@ -15,3 +15,5 @@ rustc-hash.workspace = true
 smallvec.workspace = true
 cranelift = { version = "0.137", features = ["jit", "module"]}
 
+[dev-dependencies]
+proptest = "1.12"
