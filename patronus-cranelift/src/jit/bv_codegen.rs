@@ -145,9 +145,21 @@ pub fn match_masked_binop(expr: &Expr) -> clir::Opcode {
         Expr::BVMul(..) => clir::Opcode::Imul,
         Expr::BVShiftLeft(..) => clir::Opcode::Ishl,
         Expr::BVShiftRight(..) => clir::Opcode::Ushr,
-        Expr::BVArithmeticShiftRight(..) => clir::Opcode::Sshr,
         _ => unreachable!(),
     }
+}
+
+pub fn sra(b: &mut FunctionBuilder, arg0: Value, arg1: Value, out_width: WidthInt) -> Value {
+    // to use the cranelift shift opcode, we have to sign-extend to the closest primitive
+    let prim_len = select_contain_t(out_width).bytes() * 8;
+    let prext_amt = prim_len - out_width; // pre-extension amount
+    if prext_amt == 0 {
+        arg0
+    } else {
+        sign_extend(b, arg0, prext_amt, prim_len)
+    };
+    // TODO: we can definitely reduce a shift here
+    b.ins().sshr(arg0, arg1)
 }
 
 pub fn match_scalar_cmp(expr: &Expr) -> clir::condcodes::IntCC {
@@ -171,18 +183,6 @@ pub fn build_masked_binop(
     out_width: WidthInt,
 ) -> Value {
     // let op_t = op.format();
-    let arg0 = if matches!(op, clir::Opcode::Sshr) {
-        let prim_len = select_contain_t(out_width).bytes() * 8;
-        let amt = prim_len - out_width;
-        if amt == 0 {
-            arg0
-        } else {
-            sign_extend(b, arg0, amt, prim_len)
-        }
-    } else {
-        arg0
-    };
-
     let (r, dfg) = b.ins().Binary(op, select_contain_t(out_width), arg0, arg1);
     let bin_ov = dfg.inst_results(r)[0];
     mask_scalar(b, bin_ov, out_width, out_width)

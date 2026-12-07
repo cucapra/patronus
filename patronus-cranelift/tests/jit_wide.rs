@@ -118,19 +118,19 @@ fn do_test_concat(a: &str, b: &str) {
     assert_eq!(b.to_bit_str(), expc.to_bit_str());
 }
 
-fn do_test_ext<const EXT_T: bool>(src: &str, by: WidthInt) {
+fn do_test_ext(src: &str, by: WidthInt, signed: bool) {
     assert!(
         !src.is_empty(),
         "extension only works with vectors that are at least 1-bit!"
     );
 
     let src_value = BitVecValue::from_bit_str(src).unwrap();
-    let expc = if EXT_T {
+    let expc = if signed {
         src_value.sign_extend(by)
     } else {
         src_value.zero_extend(by)
     };
-    let op = if EXT_T { "sext" } else { "uext" };
+    let op = if signed { "sext" } else { "uext" };
 
     let c_width = src_value.width();
     let out_width = c_width + by;
@@ -158,10 +158,10 @@ fn do_test_ext<const EXT_T: bool>(src: &str, by: WidthInt) {
     assert_eq!(b.to_bit_str(), expc.to_bit_str());
 }
 
-fn do_test_sgn_shr(src: &str, by: WidthInt) {
+fn do_test_sra(src: &str, by: WidthInt) {
     assert!(
         !src.is_empty(),
-        "shr only works with vectors that are at least 1-bit!"
+        "sra only works with vectors that are at least 1-bit!"
     );
     let src_value = BitVecValue::from_bit_str(src).unwrap();
     let shamt = BitVecValue::from_u64(by as u64, src_value.width());
@@ -192,11 +192,6 @@ fn do_test_sgn_shr(src: &str, by: WidthInt) {
     assert_eq!(b.to_bit_str(), expc.to_bit_str());
 }
 
-#[test]
-fn test_shr() {
-    do_test_sgn_shr("1100", 2);
-}
-
 proptest! {
     #[test]
     fn prop_test_slice((s, msb, lsb) in slice_args()){
@@ -210,17 +205,18 @@ proptest! {
 
     #[test]
     fn prop_test_uext(a in concat_arg(), b in 0..(32 as WidthInt)){
-        do_test_ext::<false>(&a, b)
+        do_test_ext(&a, b, false)
     }
 
     #[test]
     fn prop_test_sext(a in concat_arg(), b in 0..(32 as WidthInt)){
-        do_test_ext::<true>(&a, b)
+        do_test_ext(&a, b, true)
     }
 
+    // we reuse the slice_args generator because the msb field will also return valid shift amounts. may warrant changing in the future.
     #[test]
-    fn prop_test_shr((s, amt, _) in slice_args()){
-        do_test_sgn_shr(&s, amt);
+    fn prop_test_sra((s, amt, _) in slice_args()){
+        do_test_sra(&s, amt);
     }
 
 

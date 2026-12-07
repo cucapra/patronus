@@ -339,13 +339,16 @@ impl CodeGenContext<'_, '_> {
                 CLBitV::single(implies(b, uny!(args[0]), uny!(args[1]), out_w))
             }
 
+            Expr::BVArithmeticShiftRight(e1, e2, w) => {
+                CLBitV::single(sra(b, uny!(args[0]), uny!(args[1]), w))
+            }
+
             // binary, scalar only, output width masked
             Expr::BVAdd(.., w)
             | Expr::BVSub(.., w)
             | Expr::BVMul(.., w)
             | Expr::BVShiftLeft(.., w)
-            | Expr::BVShiftRight(.., w)
-            | Expr::BVArithmeticShiftRight(.., w) => {
+            | Expr::BVShiftRight(.., w) => {
                 let arg0 = uny!(args[0]);
                 let arg1 = uny!(args[1]);
                 let opcode = match_masked_binop(&expr_ctx[expr]);
