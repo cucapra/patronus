@@ -40,6 +40,13 @@ impl TryFrom<&CLBitV> for Value {
     }
 }
 
+// procedure for accessing a unary arg given a CLBitV
+macro_rules! uny {
+    ($bitv: expr) => {
+        std::convert::TryInto::<Value>::try_into((&$bitv)).unwrap()
+    };
+}
+
 impl Clone for CLBitV {
     fn clone(&self) -> Self {
         Self(self.0.clone())
@@ -286,54 +293,50 @@ impl CodeGenContext<'_, '_> {
                 CLBitV::single(literal(b, v, v.width()))
             }
             // unary, includes dest width
-            Expr::BVNot(_, w) => CLBitV::single(not(b, (&args[0]).try_into().unwrap(), w)),
-            Expr::BVNegate(_, w) => CLBitV::single(negate(b, (&args[0]).try_into().unwrap(), w)),
+            Expr::BVNot(_, w) => CLBitV::single(not(b, uny!(args[0]), w)),
+            Expr::BVNegate(_, w) => CLBitV::single(negate(b, uny!(args[0]), w)),
 
             // unary, includes source and dest width
             Expr::BVZeroExt { by, width, .. } => {
-                CLBitV::single(zero_extend(b, (&args[0]).try_into().unwrap(), by, width))
+                CLBitV::single(zero_extend(b, uny!(args[0]), by, width))
             }
             Expr::BVSignExt { by, width, .. } => {
-                CLBitV::single(sign_extend(b, (&args[0]).try_into().unwrap(), by, width))
+                CLBitV::single(sign_extend(b, uny!(args[0]), by, width))
             }
             Expr::BVSlice { hi, lo, e } => {
                 let v = e.get_bv_type(expr_ctx).unwrap();
-                CLBitV::single(slice(b, (&args[0]).try_into().unwrap(), hi, lo, v))
+                CLBitV::single(slice(b, uny!(args[0]), hi, lo, v))
             }
 
-            Expr::BVAnd(..) => CLBitV::single(b.ins().band((&args[0]).try_into().unwrap(), (&args[1]).try_into().unwrap())),
-            Expr::BVOr(..) => CLBitV::single(b.ins().bor((&args[0]).try_into().unwrap(), (&args[1]).try_into().unwrap())),
-            Expr::BVXor(..) => CLBitV::single(b.ins().bxor((&args[0]).try_into().unwrap(), (&args[1]).try_into().unwrap())),
+            Expr::BVAnd(..) => CLBitV::single(b.ins().band(uny!(args[0]), uny!(args[1]))),
+            Expr::BVOr(..) => CLBitV::single(b.ins().bor(uny!(args[0]), uny!(args[1]))),
+            Expr::BVXor(..) => CLBitV::single(b.ins().bxor(uny!(args[0]), uny!(args[1]))),
 
             Expr::BVConcat(e1, e2, _) => {
                 let w1 = e1.get_bv_type(expr_ctx).unwrap();
                 let w2 = e2.get_bv_type(expr_ctx).unwrap();
-                CLBitV::single(concat(b, (&args[0]).try_into().unwrap(), w1, (&args[1]).try_into().unwrap(), w2))
+                CLBitV::single(concat(b, uny!(args[0]), w1, uny!(args[1]), w2))
             }
 
             // binary which don't require width
             Expr::BVEqual(..) => {
                 // if one of the two operands is vec, assume other is
                 // TODO: add back vector support
-                CLBitV::single(b.ins().icmp(IntCC::Equal, (&args[0]).try_into().unwrap(), (&args[1]).try_into().unwrap()))
+                CLBitV::single(b.ins().icmp(IntCC::Equal, uny!(args[0]), uny!(args[1])))
             }
 
-
-            Expr::BVGreater(..) |
-            Expr::BVGreaterEqual(..) |
-            Expr::BVGreaterSigned(..) |
-            Expr::BVGreaterEqualSigned(..) => {
+            Expr::BVGreater(..)
+            | Expr::BVGreaterEqual(..)
+            | Expr::BVGreaterSigned(..)
+            | Expr::BVGreaterEqualSigned(..) => {
                 let cc = match_scalar_cmp(&expr_ctx[expr]);
-                let out_v = b.ins().icmp(cc,
-                (&args[0]).try_into().unwrap(),
-                (&args[1]).try_into().unwrap());
+                let out_v = b.ins().icmp(cc, uny!(args[0]), uny!(args[1]));
                 CLBitV::single(out_v)
             }
-        ,
             // doesn't have overflow width, needs it
             Expr::BVImplies(e1, ..) => {
                 let out_w = e1.get_bv_type(expr_ctx).unwrap();
-                CLBitV::single(implies(b, (&args[0]).try_into().unwrap(), (&args[1]).try_into().unwrap(), out_w))
+                CLBitV::single(implies(b, uny!(args[0]), uny!(args[1]), out_w))
             }
 
             // binary, scalar only, output width masked
@@ -342,17 +345,15 @@ impl CodeGenContext<'_, '_> {
             | Expr::BVMul(.., w)
             | Expr::BVShiftLeft(.., w)
             | Expr::BVShiftRight(.., w) => {
-                let arg0 = (&args[0]).try_into().unwrap();
-                let arg1 = (&args[1]).try_into().unwrap();
+                let arg0 = uny!(args[0]);
+                let arg1 = uny!(args[1]);
                 let opcode = match_masked_binop(&expr_ctx[expr]);
 
                 CLBitV::single(build_masked_binop(b, opcode, arg0, arg1, w))
             }
-            Expr::BVIte { .. } => CLBitV::single(b.ins().select(
-                (&args[0]).try_into().unwrap(),
-                (&args[1]).try_into().unwrap(),
-                (&args[2]).try_into().unwrap(),
-            )),
+            Expr::BVIte { .. } => {
+                CLBitV::single(b.ins().select(uny!(args[0]), uny!(args[1]), uny!(args[2])))
+            }
 
             _ => panic!("unsupported op {:?}", expr_ctx[expr]),
         }
