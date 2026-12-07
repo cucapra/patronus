@@ -100,16 +100,20 @@ pub fn slice(
 pub fn zero_extend(b: &mut FunctionBuilder, arg: Value, by: WidthInt, width: WidthInt) -> Value {
     extend_to_fit(b, arg, width - by, width)
 }
-pub fn sign_extend(b: &mut FunctionBuilder, arg: Value, by: WidthInt, width: WidthInt) -> Value {
-    let mut ret = extend_to_fit(b, arg, width - by, width);
-
-    let num_leading_zeros = select_contain_t(width).bytes() * 8 - (width % 64);
+pub fn sign_extend(
+    b: &mut FunctionBuilder,
+    arg: Value,
+    by: WidthInt,
+    out_width: WidthInt,
+) -> Value {
+    let mut ret = extend_to_fit(b, arg, out_width - by, out_width);
+    let num_leading_zeros = select_contain_t(out_width).bytes() * 8 - ((out_width - by) % 64);
     if num_leading_zeros != 0 {
         let shifted = b.ins().ishl_imm_u(ret, num_leading_zeros as i64);
 
         ret = b.ins().sshr_imm_u(shifted, num_leading_zeros as i64);
     }
-    mask_scalar(b, ret, width, width)
+    mask_scalar(b, ret, out_width, out_width)
 }
 
 // NOTE: the following are non-functional on wide bitvectors
@@ -156,6 +160,8 @@ pub fn match_scalar_cmp(expr: &Expr) -> clir::condcodes::IntCC {
     }
 }
 
+// TODO: arithmetic shift right fails for sub-wor
+
 // build a binary operation which is masked to a certain width at the end
 pub fn build_masked_binop(
     b: &mut FunctionBuilder,
@@ -165,7 +171,17 @@ pub fn build_masked_binop(
     out_width: WidthInt,
 ) -> Value {
     // let op_t = op.format();
-    // TODO: might be helpful to assert that it is binary
+    let arg0 = if matches!(op, clir::Opcode::Sshr) {
+        let prim_len = select_contain_t(out_width).bytes() * 8;
+        let amt = prim_len - out_width;
+        if amt == 0 {
+            arg0
+        } else {
+            sign_extend(b, arg0, amt, prim_len)
+        }
+    } else {
+        arg0
+    };
 
     let (r, dfg) = b.ins().Binary(op, select_contain_t(out_width), arg0, arg1);
     let bin_ov = dfg.inst_results(r)[0];

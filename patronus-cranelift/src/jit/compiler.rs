@@ -344,7 +344,8 @@ impl CodeGenContext<'_, '_> {
             | Expr::BVSub(.., w)
             | Expr::BVMul(.., w)
             | Expr::BVShiftLeft(.., w)
-            | Expr::BVShiftRight(.., w) => {
+            | Expr::BVShiftRight(.., w)
+            | Expr::BVArithmeticShiftRight(.., w) => {
                 let arg0 = uny!(args[0]);
                 let arg1 = uny!(args[1]);
                 let opcode = match_masked_binop(&expr_ctx[expr]);
