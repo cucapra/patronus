@@ -118,6 +118,80 @@ fn do_test_concat(a: &str, b: &str) {
     assert_eq!(b.to_bit_str(), expc.to_bit_str());
 }
 
+fn do_test_ext(src: &str, by: WidthInt, signed: bool) {
+    assert!(
+        !src.is_empty(),
+        "extension only works with vectors that are at least 1-bit!"
+    );
+
+    let src_value = BitVecValue::from_bit_str(src).unwrap();
+    let expc = if signed {
+        src_value.sign_extend(by)
+    } else {
+        src_value.zero_extend(by)
+    };
+    let op = if signed { "sext" } else { "uext" };
+
+    let c_width = src_value.width();
+    let out_width = c_width + by;
+
+    let slice_t = format!(
+        r"1 sort bitvec {}
+        2 input 1 x
+        3 sort bitvec {}
+        4 state 3
+        5 zero 3
+
+        6 init 3 4 5
+        7 {} 3 2 {}
+        8 next 3 4 7
+",
+        c_width, out_width, op, by
+    );
+
+    let input_set = vec![src_value];
+
+    let res = single_step_test(&slice_t, input_set);
+    let Value::BitVec(b) = res else {
+        panic!("did not get bitvec out of slice")
+    };
+    assert_eq!(b.to_bit_str(), expc.to_bit_str());
+}
+
+fn do_test_sra(src: &str, by: WidthInt) {
+    assert!(
+        !src.is_empty(),
+        "sra only works with vectors that are at least 1-bit!"
+    );
+    let src_value = BitVecValue::from_bit_str(src).unwrap();
+    let shamt = BitVecValue::from_u64(by as u64, src_value.width());
+    let expc = src_value.arithmetic_shift_right(&shamt);
+
+    let slice_t = format!(
+        r"1 sort bitvec {}
+        2 input 1 x
+        3 consth 1 {}
+
+        4 state 1
+        5 zero 1
+
+        6 init 1 4 5
+        7 sra 1 2 3
+        9 next 1 4 7
+",
+        src_value.width(),
+        shamt.to_hex_str(),
+    );
+
+    let input_set = vec![src_value];
+
+    let res = single_step_test(&slice_t, input_set);
+    let Value::BitVec(b) = res else {
+        panic!("did not get bitvec out of slice")
+    };
+    assert_eq!(b.to_bit_str(), expc.to_bit_str());
+}
+
 proptest! {
     #[test]
     fn prop_test_slice((s, msb, lsb) in slice_args()){
@@ -128,6 +202,23 @@ proptest! {
     fn prop_test_concat(a in concat_arg(), b in concat_arg()){
         do_test_concat(&a, &b);
     }
+
+    #[test]
+    fn prop_test_uext(a in concat_arg(), b in 0..(32 as WidthInt)){
+        do_test_ext(&a, b, false)
+    }
+
+    #[test]
+    fn prop_test_sext(a in concat_arg(), b in 0..(32 as WidthInt)){
+        do_test_ext(&a, b, true)
+    }
+
+    // we reuse the slice_args generator because the msb field will also return valid shift amounts. may warrant changing in the future.
+    #[test]
+    fn prop_test_sra((s, amt, _) in slice_args()){
+        do_test_sra(&s, amt);
+    }
+
 
 }
 
