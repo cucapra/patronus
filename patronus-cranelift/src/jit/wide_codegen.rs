@@ -31,7 +31,9 @@ impl CLBitV {
         CLBitV(outp)
     }
 
-    pub(crate) fn store(&self, b: &mut FunctionBuilder, width: WidthInt, base_addr: Value) {
+    pub(crate) fn store(&self, b: &mut FunctionBuilder, _width: WidthInt, base_addr: Value) {
+        // TODO: these unequal: why?
+        // println!("{} sl: {}", width.div_ceil(64), self.0.len());
         // assert_eq!(width.div_ceil(64), self.0.len() as u32);
         for (oset, word) in self.0.iter().enumerate() {
             let offset = (oset * 8) as i32;

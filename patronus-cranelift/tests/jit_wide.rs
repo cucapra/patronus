@@ -28,6 +28,11 @@ fn single_step_test(program: &str, inps: Vec<BitVecValue>) -> Value {
 }
 
 // TODO: when larger widths are supported, include those
+
+fn wide_bit_arg() -> impl Strategy<Value = String> {
+    "[01]{64, 256}"
+}
+
 fn bit_str_arg() -> impl Strategy<Value = String> {
     "[01]{1,64}"
 }

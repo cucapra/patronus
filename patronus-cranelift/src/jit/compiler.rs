@@ -277,38 +277,158 @@ impl CodeGenContext<'_, '_> {
                 }
             }
             // unary, includes dest width
-            Expr::BVNot(_, w) => CLBitV::single(not(b, uny!(args[0]), w)),
-            Expr::BVNegate(_, w) => CLBitV::single(negate(b, uny!(args[0]), w)),
+            Expr::BVNot(_, w) => {
+                if w <= 64 {
+                    CLBitV::single(not(b, uny!(args[0]), w))
+                } else {
+                    todo!()
+                }
+            }
+            Expr::BVNegate(_, w) => {
+                if w <= 64 {
+                    CLBitV::single(negate(b, uny!(args[0]), w))
+                } else {
+                    todo!()
+                }
+            }
+            Expr::BVAnd(..) => {
+                if args[0].0.len() > 1 {
+                    todo!()
+                } else {
+                    CLBitV::single(b.ins().band(uny!(args[0]), uny!(args[1])))
+                }
+            }
+            Expr::BVOr(..) => {
+                if args[0].0.len() > 1 {
+                    todo!()
+                } else {
+                    CLBitV::single(b.ins().bor(uny!(args[0]), uny!(args[1])))
+                }
+            }
+
+            Expr::BVXor(..) => {
+                if args[0].0.len() > 1 {
+                    todo!()
+                } else {
+                    CLBitV::single(b.ins().bxor(uny!(args[0]), uny!(args[1])))
+                }
+            }
 
             // unary, includes source and dest width
+            // the 'width' field indicates destination width
             Expr::BVZeroExt { by, width, .. } => {
-                CLBitV::single(zero_extend(b, uny!(args[0]), by, width))
+                let src_width = width - by;
+                if src_width <= 64 {
+                    if width <= 64 {
+                        CLBitV::single(zero_extend(b, uny!(args[0]), by, width))
+                    } else {
+                        todo!()
+                    }
+                } else {
+                    todo!()
+                }
             }
             Expr::BVSignExt { by, width, .. } => {
-                CLBitV::single(sign_extend(b, uny!(args[0]), by, width))
-            }
-            Expr::BVSlice { hi, lo, e } => {
-                let v = e.get_bv_type(expr_ctx).unwrap();
-                CLBitV::single(slice(b, uny!(args[0]), hi, lo, v))
+                let src_width = width - by;
+                if src_width <= 64 {
+                    if width <= 64 {
+                        CLBitV::single(sign_extend(b, uny!(args[0]), by, width))
+                    } else {
+                        todo!()
+                    }
+                } else {
+                    todo!()
+                }
             }
 
-            Expr::BVAnd(..) => CLBitV::single(b.ins().band(uny!(args[0]), uny!(args[1]))),
-            Expr::BVOr(..) => CLBitV::single(b.ins().bor(uny!(args[0]), uny!(args[1]))),
-            Expr::BVXor(..) => CLBitV::single(b.ins().bxor(uny!(args[0]), uny!(args[1]))),
+            Expr::BVSlice { hi, lo, e } => {
+                let v = e.get_bv_type(expr_ctx).unwrap();
+                if v <= 64 {
+                    CLBitV::single(slice(b, uny!(args[0]), hi, lo, v))
+                } else {
+                    todo!()
+                }
+            }
 
             Expr::BVConcat(e1, e2, _) => {
                 let w1 = e1.get_bv_type(expr_ctx).unwrap();
                 let w2 = e2.get_bv_type(expr_ctx).unwrap();
-                CLBitV::single(concat(b, uny!(args[0]), w1, uny!(args[1]), w2))
+                if w1 + w2 <= 64 {
+                    CLBitV::single(concat(b, uny!(args[0]), w1, uny!(args[1]), w2))
+                } else {
+                    todo!()
+                }
             }
 
             // binary which don't require width
             Expr::BVEqual(..) => {
-                // if one of the two operands is vec, assume other is
-                // TODO: add back vector support
-                CLBitV::single(b.ins().icmp(IntCC::Equal, uny!(args[0]), uny!(args[1])))
+                if args[0].0.len() > 1 {
+                    todo!()
+                } else {
+                    CLBitV::single(b.ins().icmp(IntCC::Equal, uny!(args[0]), uny!(args[1])))
+                }
             }
 
+            // doesn't have overflow width, needs it
+            Expr::BVImplies(e1, ..) => {
+                let out_w = e1.get_bv_type(expr_ctx).unwrap();
+                if out_w <= 64 {
+                    CLBitV::single(implies(b, uny!(args[0]), uny!(args[1]), out_w))
+                } else {
+                    todo!()
+                }
+            }
+
+            Expr::BVArithmeticShiftRight(.., w) => {
+                if w <= 64 {
+                    CLBitV::single(sra(b, uny!(args[0]), uny!(args[1]), w))
+                } else {
+                    todo!()
+                }
+            }
+
+            Expr::BVShiftRight(.., w) => {
+                if w <= 64 {
+                    let arg0 = uny!(args[0]);
+                    let arg1 = uny!(args[1]);
+                    let opcode = match_masked_binop(&expr_ctx[expr]);
+
+                    CLBitV::single(build_masked_binop(b, opcode, arg0, arg1, w))
+                } else {
+                    todo!()
+                }
+            }
+
+            // binary, scalar only, output width masked
+            Expr::BVShiftLeft(.., w) => {
+                if w <= 64 {
+                    let arg0 = uny!(args[0]);
+                    let arg1 = uny!(args[1]);
+                    let opcode = match_masked_binop(&expr_ctx[expr]);
+
+                    CLBitV::single(build_masked_binop(b, opcode, arg0, arg1, w))
+                } else {
+                    args[0].lshift_const(b, 3)
+                }
+            }
+
+            Expr::BVIte { .. } => {
+                assert_eq!(args[0].0.len(), 1);
+                if args[1].0.len() > 1 {
+                    todo!()
+                } else {
+                    CLBitV::single(b.ins().select(uny!(args[0]), uny!(args[1]), uny!(args[2])))
+                }
+            }
+
+            // unary only
+            Expr::BVAdd(.., w) | Expr::BVSub(.., w) | Expr::BVMul(.., w) => {
+                let arg0 = uny!(args[0]);
+                let arg1 = uny!(args[1]);
+                let opcode = match_masked_binop(&expr_ctx[expr]);
+
+                CLBitV::single(build_masked_binop(b, opcode, arg0, arg1, w))
+            }
             Expr::BVGreater(..)
             | Expr::BVGreaterEqual(..)
             | Expr::BVGreaterSigned(..)
@@ -316,43 +436,6 @@ impl CodeGenContext<'_, '_> {
                 let cc = match_scalar_cmp(&expr_ctx[expr]);
                 let out_v = b.ins().icmp(cc, uny!(args[0]), uny!(args[1]));
                 CLBitV::single(out_v)
-            }
-            // doesn't have overflow width, needs it
-            Expr::BVImplies(e1, ..) => {
-                let out_w = e1.get_bv_type(expr_ctx).unwrap();
-                CLBitV::single(implies(b, uny!(args[0]), uny!(args[1]), out_w))
-            }
-
-            Expr::BVArithmeticShiftRight(.., w) => {
-                CLBitV::single(sra(b, uny!(args[0]), uny!(args[1]), w))
-            }
-
-            // binary, scalar only, output width masked
-            Expr::BVShiftLeft(.., w) => {
-                if args[0].0.len() > 1 {
-                    args[0].lshift_const(b, 3)
-
-                } else {
-                    let arg0 = uny!(args[0]);
-                    let arg1 = uny!(args[1]);
-                    let opcode = match_masked_binop(&expr_ctx[expr]);
-
-                    CLBitV::single(build_masked_binop(b, opcode, arg0, arg1, w))
-                }
-            }
-            Expr::BVAdd(.., w)
-            | Expr::BVSub(.., w)
-            | Expr::BVMul(.., w)
-            // | Expr::BVShiftLeft(.., w)
-            | Expr::BVShiftRight(.., w) => {
-                let arg0 = uny!(args[0]);
-                let arg1 = uny!(args[1]);
-                let opcode = match_masked_binop(&expr_ctx[expr]);
-
-                CLBitV::single(build_masked_binop(b, opcode, arg0, arg1, w))
-            }
-            Expr::BVIte { .. } => {
-                CLBitV::single(b.ins().select(uny!(args[0]), uny!(args[1]), uny!(args[2])))
             }
 
             _ => panic!("unsupported op {:?}", expr_ctx[expr]),
