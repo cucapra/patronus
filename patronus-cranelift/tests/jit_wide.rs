@@ -158,14 +158,30 @@ fn do_test_ext(src: &str, by: WidthInt, signed: bool) {
     assert_eq!(b.to_bit_str(), expc.to_bit_str());
 }
 
-fn do_test_sra(src: &str, by: WidthInt) {
+fn do_test_shift(src: &str, by: WidthInt, is_left: bool, is_signed: bool) {
+    if is_left {
+        assert!(!is_signed);
+    }
     assert!(
         !src.is_empty(),
-        "sra only works with vectors that are at least 1-bit!"
+        "shifts only work with vectors that are at least 1-bit!"
     );
     let src_value = BitVecValue::from_bit_str(src).unwrap();
     let shamt = BitVecValue::from_u64(by as u64, src_value.width());
-    let expc = src_value.arithmetic_shift_right(&shamt);
+    let expc = if is_left {
+        src_value.shift_left(&shamt)
+    } else if is_signed {
+        src_value.arithmetic_shift_right(&shamt)
+    } else {
+        src_value.shift_right(&shamt)
+    };
+    let op = if is_left {
+        "sll"
+    } else if is_signed {
+        "sra"
+    } else {
+        "srl"
+    };
 
     let slice_t = format!(
         r"1 sort bitvec {}
@@ -176,11 +192,12 @@ fn do_test_sra(src: &str, by: WidthInt) {
         5 zero 1
 
         6 init 1 4 5
-        7 sra 1 2 3
+        7 {} 1 2 3
         9 next 1 4 7
 ",
         src_value.width(),
         shamt.to_hex_str(),
+        op
     );
 
     let input_set = vec![src_value];
@@ -190,6 +207,16 @@ fn do_test_sra(src: &str, by: WidthInt) {
         panic!("did not get bitvec out of slice")
     };
     assert_eq!(b.to_bit_str(), expc.to_bit_str());
+}
+
+#[test]
+fn wide_lshift() {
+    do_test_shift(
+        "01010101010101010101010101010101010101010101010101010101010101010101010101010101",
+        3,
+        true,
+        false,
+    )
 }
 
 proptest! {
@@ -216,7 +243,7 @@ proptest! {
     // we reuse the slice_args generator because the msb field will also return valid shift amounts. may warrant changing in the future.
     #[test]
     fn prop_test_sra((s, amt, _) in slice_args()){
-        do_test_sra(&s, amt);
+        do_test_shift(&s, amt, false, true);
     }
 
 

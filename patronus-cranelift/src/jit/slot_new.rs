@@ -28,8 +28,6 @@ pub(crate) fn words_in_ty(tref: &expr::Type) -> usize {
 
 impl StateBuf {
     pub fn add_exprs(&mut self, ctx: &expr::Context, exprs: &Vec<expr::ExprRef>) {
-        // data is zero initialised
-        let new_data = vec![0; exprs.len()];
         let new_dtypes: Vec<_> = exprs.iter().map(|&e| e.get_type(ctx)).collect();
         let start_len = self.data.len();
 
@@ -38,6 +36,8 @@ impl StateBuf {
             self.offsets.insert(*eref, start_len + offset_acc);
             offset_acc += width_words(eref.get_bv_type(ctx).unwrap());
         }
+        // data is zero initialised
+        let new_data = vec![0; offset_acc];
         self.data.extend(new_data);
         self.types.extend(new_dtypes);
     }
