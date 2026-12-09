@@ -45,10 +45,10 @@ impl CLBitV {
 
     pub(crate) fn lshift_const(&self, b: &mut FunctionBuilder, amt: i64) -> Self {
         // ensure shift amount will not span more than a register
-        assert!(0 <= amt && amt < 64);
+        assert!(0 <= amt && amt < 64, "shift amount exceeds register width");
 
         // ensure that we are working on a non-empty set of registers
-        assert!(self.0.len() >= 1);
+        assert!(self.0.len() >= 1, "register set empty");
         let shamt = b.ins().iconst(types::I64, amt);
 
         let carry_mask = b
@@ -67,8 +67,8 @@ impl CLBitV {
         // - mask upper 'carry bits'
 
         if self.0.len() > 1 {
-            for i in 1..(self.0.len()) {
-                let rot = b.ins().rotl(self.0[i], shamt);
+            for r in self.0.iter().skip(1) {
+                let rot = b.ins().rotl(*r, shamt);
                 let cleared = b.ins().band(rot, clear_lo_mask);
                 let res = b.ins().bor(cleared, carry);
                 carry = b.ins().band(rot, carry_mask);
