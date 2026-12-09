@@ -1,6 +1,7 @@
 use baa::{BitVecOps, BitVecValueRef, WidthInt};
 use cranelift::prelude::*;
 
+#[derive(Clone)]
 pub(super) struct CLBitV(pub Vec<Value>);
 
 impl CLBitV {
@@ -43,8 +44,10 @@ impl CLBitV {
     }
 
     pub(crate) fn lshift_const(&self, b: &mut FunctionBuilder, amt: i64) -> Self {
+        // ensure shift amount will not span more than a register
         assert!(0 <= amt && amt < 64);
 
+        // ensure that we are working on a non-empty set of registers
         assert!(self.0.len() >= 1);
         let shamt = b.ins().iconst(types::I64, amt);
 
@@ -87,12 +90,6 @@ impl TryFrom<&CLBitV> for Value {
     fn try_from(value: &CLBitV) -> Result<Self, Self::Error> {
         assert_eq!(value.0.len(), 1);
         Ok(value.0[0])
-    }
-}
-
-impl Clone for CLBitV {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
     }
 }
 
