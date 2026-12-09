@@ -31,7 +31,6 @@ macro_rules! uny {
         std::convert::TryInto::<Value>::try_into((&$bitv)).unwrap()
     };
 }
-
 pub mod module_helpers {
 
     use crate::jit::wide_codegen::CLBitV;
