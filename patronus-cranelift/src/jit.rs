@@ -6,6 +6,7 @@ mod bv_codegen;
 mod compiler;
 mod expr_graph;
 mod slot_new;
+mod wide_codegen;
 
 use baa::*;
 use compiler::*;
