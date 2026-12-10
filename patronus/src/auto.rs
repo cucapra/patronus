@@ -1,20 +1,47 @@
-// Copyright 2025 Cornell University
+// Copyright 2025-2026 Cornell University
 // released under BSD 3-Clause License
 // author: Kevin Laeufer <laeufer@cornell.edu>
 
+use crate::expr::ExprRef;
+use rustc_hash::FxHashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU32};
 use std::ops::Index;
-use rustc_hash::FxHashMap;
-use crate::expr::ExprRef;
 
-
-#[derive(Debug, Clone)]
-struct Auto<K: ActionKind>  {
-    states: Vec<State<K>>,
+/// Externally defined operation.
+trait Op: Debug + Clone + Eq + Hash {
+    // TODO: function to access internal expressions
 }
 
+/// An action that is taken in a particular state
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Action<O: Op> {
+    guard: GuardId,
+    op: O,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct GuardId(NonZeroU32);
+
+impl GuardId {
+    pub const FALSE: Self = GuardId(unsafe { NonZeroU32::new_unchecked(1) });
+    pub const TRUE: Self = GuardId(unsafe { NonZeroU32::new_unchecked(2) });
+
+    pub fn from_index(index: usize) -> Self {
+        Self(NonZeroU32::new(index as u32 + 3).unwrap())
+    }
+
+    pub fn index(self) -> Option<usize> {
+        (self.0.get() as usize).checked_sub(3)
+    }
+}
+
+/// Graph based automaton.
+#[derive(Debug, Clone)]
+struct Auto<O: Op> {
+    states: Vec<State<K>>,
+}
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Ord, PartialOrd)]
 struct StateId(NonZeroU16);
@@ -29,27 +56,33 @@ impl StateId {
     }
 }
 
-impl<K: ActionKind> Index<StateId> for Auto<K> {
-    type Output = State<K>;
+impl<O: Op> Index<StateId> for Auto<O> {
+    type Output = State<O>;
 
     fn index(&self, index: StateId) -> &Self::Output {
         &self.states[index.index()]
     }
 }
 
-impl<K: ActionKind>  Auto<K> {
+impl<O: Op> Auto<O> {
     /// Returns true iff all edges in this automaton are steps.
     fn is_sync(&self) -> bool {
-        self.states.iter().all(|s| s.edges.iter().all(|e| e.is_step))
+        self.states
+            .iter()
+            .all(|s| s.edges.iter().all(|e| e.is_step))
     }
 
     /// Remove all unreachable state.
     fn gc(&mut self) {
         let reachable = self.reachable_states();
         if reachable.len() < self.states.len() {
-            let map = FxHashMap::from_iter(reachable.into_iter().enumerate().map(|(new, old)| (old, StateId::from_index(new))));
+            let map = FxHashMap::from_iter(
+                reachable
+                    .into_iter()
+                    .enumerate()
+                    .map(|(new, old)| (old, StateId::from_index(new))),
+            );
             todo!()
-
         }
     }
 
@@ -58,35 +91,23 @@ impl<K: ActionKind>  Auto<K> {
     }
 }
 
-
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
-struct State<K: ActionKind>  {
+struct State<O: Op> {
     /// outgoing edges
     edges: Vec<Edge>,
     /// actions in this state
-    actions: Vec<Action<K>>,
+    actions: Vec<Action<O>>,
 }
-
-
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 struct Edge {
     dst: StateId,
-    guard: ExprRef,
+    guard: GuardId,
     is_step: bool,
 }
 
-trait ActionKind : Debug + Clone + Eq + Hash {}
-
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
-struct Action<K: ActionKind> {
-    guard: ExprRef,
-    kind: K,
-}
-
-
 /// builds a new version of the automaton where all edges are steps
-fn with_only_steps<K: ActionKind>(a: &Auto<K>) -> Auto<K> {
+fn with_only_steps<O: Op>(a: &Auto<O>) -> Auto<O> {
     let done = a.states.iter().all(|s| s.edges.iter().all(|e| e.is_step));
     if done {
         a.clone()
@@ -94,8 +115,7 @@ fn with_only_steps<K: ActionKind>(a: &Auto<K>) -> Auto<K> {
         let mut converted = vec![false; a.states.len()];
         let mut todo = vec![0];
         // TODO: how do we deal with new ids?
-        while let Some()
+        // while let Some()
         todo!()
     }
-
 }
