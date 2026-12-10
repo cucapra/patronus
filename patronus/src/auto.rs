@@ -2,7 +2,7 @@
 // released under BSD 3-Clause License
 // author: Kevin Laeufer <laeufer@cornell.edu>
 
-use crate::expr::ExprRef;
+use crate::expr::{Context, ExprRef};
 use rustc_hash::FxHashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -40,7 +40,62 @@ impl GuardId {
 /// Graph based automaton.
 #[derive(Debug, Clone)]
 struct Auto<O: Op> {
-    states: Vec<State<K>>,
+    /// all entry points
+    entries: Vec<StateId>,
+    /// states which may or may not be reachable from the entries
+    states: Vec<State<O>>,
+}
+
+#[derive(Debug, Clone)]
+struct SymbolTable {
+    by_name: FxHashMap<String, u32>,
+    by_expr: FxHashMap<ExprRef, u32>,
+    infos: Vec<SymbolKind>,
+}
+
+impl SymbolTable {
+    fn pins(&self) -> impl Iterator<Item = &Pin> {
+        self.infos.iter().flat_map(|i| {
+            if let SymbolKind::Pin(p) = i {
+                Some(p)
+            } else {
+                None
+            }
+        })
+    }
+    fn regs(&self) -> impl Iterator<Item = &Reg> {
+        self.infos.iter().flat_map(|i| {
+            if let SymbolKind::Reg(r) = i {
+                Some(r)
+            } else {
+                None
+            }
+        })
+    }
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+enum SymbolKind {
+    Pin(Pin),
+    Reg(Reg),
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Pin {
+    sym: ExprRef,
+    dir: PinDir,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum PinDir {
+    Input,
+    Output,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Reg {
+    sym: ExprRef,
+    init: ExprRef,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Ord, PartialOrd)]
